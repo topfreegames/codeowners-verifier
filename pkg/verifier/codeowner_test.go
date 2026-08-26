@@ -575,7 +575,7 @@ func TestValidateCodeownerFileGitlab(t *testing.T) {
 		MockGitlabClient.EXPECT().ListUsers("group1").Return([]*gitlab.User{}, nil).AnyTimes()
 		MockGitlabClient.EXPECT().ListGroups("group1").Return([]*gitlab.Group{{Name: "group1", FullPath: "group1"}}, nil).AnyTimes()
 		MockGitlabClient.EXPECT().ListGroups("user100").Return([]*gitlab.Group{}, nil).AnyTimes()
-		val, err := ValidateCodeownerFile(sample["Provider"].(providers.Provider), sample["CodeOwners"].(string))
+		val, err := ValidateCodeownerFile(sample["Provider"].(providers.Provider), sample["CodeOwners"].(string), nil)
 		if expected.Error {
 			assert.Error(t, err, "should return an error")
 			assert.Equal(t, false, val, "return should be false on error")
@@ -584,4 +584,35 @@ func TestValidateCodeownerFileGitlab(t *testing.T) {
 			assert.Equal(t, expected.Value.(bool), val, "decoded value should match expected")
 		}
 	}
+}
+
+// A rule may declare ownership of a path that does not exist yet. Such paths
+// only pass when they are opted in explicitly; anything else still fails, so
+// typos keep being reported.
+func TestValidateCodeownerFileIgnorePaths(t *testing.T) {
+	defer filet.CleanUp(t)
+	mockCtrl := gomock.NewController(t)
+	defer mockCtrl.Finish()
+	MockGitlabClient := providers.NewMockClientInterface(mockCtrl)
+	MockGitlabClient.EXPECT().ListUsers("user1").Return([]*gitlab.User{{Username: "user1"}}, nil).AnyTimes()
+	provider := &providers.Gitlab{Token: "xxx", Api: MockGitlabClient}
+
+	existing := filet.TmpFile(t, "./", "").Name()
+	codeowners := filet.TmpFile(t, "", existing+" @user1\n.extension.gitlab-ci.yml @user1").Name()
+
+	valid, err := ValidateCodeownerFile(provider, codeowners, nil)
+	assert.Nil(t, err)
+	assert.Equal(t, false, valid, "an absent path fails when it is not opted in")
+
+	valid, err = ValidateCodeownerFile(provider, codeowners, []string{".extension.gitlab-ci.yml"})
+	assert.Nil(t, err)
+	assert.Equal(t, true, valid, "an absent path passes once opted in")
+
+	valid, err = ValidateCodeownerFile(provider, codeowners, []string{"something-else.yml"})
+	assert.Nil(t, err)
+	assert.Equal(t, false, valid, "opting in a different path does not help")
+
+	valid, err = ValidateCodeownerFile(provider, codeowners, []string{" a.yml , .extension.gitlab-ci.yml "})
+	assert.Nil(t, err)
+	assert.Equal(t, true, valid, "a single comma-separated value is split and trimmed")
 }
