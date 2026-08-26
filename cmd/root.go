@@ -9,9 +9,10 @@ import (
 )
 
 var (
-	token      = "token"
-	baseurl    = "base-url"
-	codeowners = "codeowners"
+	token       = "token"
+	baseurl     = "base-url"
+	codeowners  = "codeowners"
+	ignorepaths = "ignore-path"
 )
 
 // rootCmd represents the base command when called without any subcommands
@@ -40,6 +41,9 @@ func init() {
 	// Only log the warning severity or above.
 	log.SetLevel(log.InfoLevel)
 	cobra.OnInitialize(initConfig)
+	if err := viper.BindEnv(ignorepaths, "CODEOWNER_IGNORE_PATHS"); err != nil {
+		log.Fatal("error initializing viper for env CODEOWNER_IGNORE_PATHS")
+	}
 	if err := viper.BindEnv(token, "CODEOWNER_PROVIDER_TOKEN"); err != nil {
 		log.Fatal("error initializing viper for env CODEOWNER_PROVIDER_TOKEN")
 	}

@@ -94,7 +94,17 @@ func ReadCodeownersFile(filename string) ([]*CodeOwner, error) {
 // ValidateCodeownerFile check if every entry:
 // 1. Has a valid file/path
 // 2. Check if every owner is an user or a group.
-func ValidateCodeownerFile(p providers.Provider, filename string) (bool, error) {
+func ValidateCodeownerFile(p providers.Provider, filename string, ignorePaths []string) (bool, error) {
+	// Accept a repeated flag and a comma-separated value, since an env var
+	// arrives as a single string.
+	ignored := make(map[string]bool, len(ignorePaths))
+	for _, entry := range ignorePaths {
+		for _, ip := range strings.Split(entry, ",") {
+			if ip = strings.TrimSpace(ip); ip != "" {
+				ignored[ip] = true
+			}
+		}
+	}
         var validEntriesCache map[string]int = make(map[string]int)
 	codeowners, err := ReadCodeownersFile(filename)
 	if err != nil {
@@ -110,8 +120,14 @@ func ValidateCodeownerFile(p providers.Provider, filename string) (bool, error) 
 			fileMatches = c.MatchesPath(file)
 		}
 		if !fileMatches {
-			log.Errorf("Error parsing line %d, path %s does not exist", c.Line, c.Path)
-			valid = false
+			// A rule may deliberately declare ownership of a path that does not
+			// exist yet, so the file is owned the moment someone creates it.
+			if ignored[c.Path] {
+				log.Warnf("Line %d: path %s does not exist yet, ignored by configuration", c.Line, c.Path)
+			} else {
+				log.Errorf("Error parsing line %d, path %s does not exist", c.Line, c.Path)
+				valid = false
+			}
 		}
 		for _, element := range c.Owners {
 			owner := strings.Replace(element, "@", "", 1)
